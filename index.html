@@ -27,6 +27,7 @@ label{display:grid;gap:3px;font-size:13px;color:var(--mute);min-width:0}
 th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}td:nth-child(2){white-space:normal;min-width:130px}
 td button{padding:2px 8px}
+tr.batch td{background:#bb271a;color:#fff;font-weight:600}
 body{margin:0}[hidden]{display:none!important}
 </style>
 <link rel="manifest" href="manifest.json">
@@ -48,7 +49,11 @@ body{margin:0}[hidden]{display:none!important}
 <section><h2>Pengeluaran per kategori</h2><div id="cats"></div></section>
 <section><h2>Buku kas</h2><div class="scroll"><table><thead><tr><th>Tanggal</th><th>Deskripsi</th><th>Debit</th><th>Kredit</th><th>Saldo</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 <p id="empty" class="mute" hidden>Belum ada transaksi. Isi form di atas untuk mulai.</p>
-<div class="row" style="margin-top:10px"><button id="csv" hidden>Unduh CSV</button></div></section>
+<p id="hint" class="mute" hidden>Batch otomatis ditutup saat app dibuka setelah tanggal 25.</p>
+<div class="row" style="margin-top:10px"><button type="button" id="close" class="main" disabled>Tutup batch</button><button id="csv" hidden>Unduh CSV</button></div></section>
+<section><details><summary>Sambungkan ke Google Sheets</summary>
+<div style="display:grid;gap:8px;margin-top:8px"><label>URL Web App<input id="gurl" placeholder="https://script.google.com/macros/s/.../exec"></label>
+<label>Kata sandi<input id="gtok" type="password"></label><div class="row"><button type="button" id="gsave">Simpan &amp; kirim</button></div></div></details><small id="gmsg" role="status"></small></section>
 <section><details><summary>Tempel baris dari spreadsheet</summary>
 <p><small>Salin baris dari sheet (tanggal, deskripsi, debit, kredit), lalu tempel di sini. Baris yang sudah tercatat dilewati.</small></p>
 <label>Tahun untuk tanggal tanpa tahun<input id="year" inputmode="numeric"></label>
@@ -68,6 +73,10 @@ function render(){
  $('month').value=months.includes(sel)?sel:'';const m=$('month').value;
  let s=0,i=0,o=0;const rows=[],cats={};
  for(const t of tx){s+=t.credit-t.debit;if(m&&t.date.slice(0,7)>m)continue;var end=s;if(m&&!t.date.startsWith(m))continue;
+  if(t.batch){const tr=el('tr',null,'batch'),act=el('td'),del=el('button','Hapus');let pd=0,pc=0;
+   for(let k=tx.indexOf(t)-1;k>=0&&!tx[k].batch;k--){pd+=tx[k].debit;pc+=tx[k].credit}
+   del.onclick=async()=>{if(del.textContent!=='Yakin?'){del.textContent='Yakin?';return}try{await col.doc(t.id).delete()}catch(e){fail()}};act.append(del);
+   tr.append(el('td',nice(t.date)),el('td','REKAP PERIODE'),el('td',fmt(pd)),el('td',fmt(pc)),el('td',fmt(s)),act);rows.push(tr);continue}
   i+=t.credit;o+=t.debit;if(t.debit)cats[t.cat]=(cats[t.cat]||0)+t.debit;
   const tr=el('tr'),act=el('td'),ed=el('button','Ubah'),del=el('button','Hapus');
   ed.onclick=()=>edit(t);del.onclick=async()=>{if(del.textContent!=='Yakin?'){del.textContent='Yakin?';return}try{await col.doc(t.id).delete()}catch(e){fail()}};
@@ -76,26 +85,37 @@ function render(){
  const last=m?(end||0):s;
  $('saldo').textContent=(last<0?'-Rp':'Rp')+fmt(Math.abs(last));$('saldo').className='big'+(last<0?' neg':'');
  $('in').textContent='Rp'+fmt(i);$('out').textContent='Rp'+fmt(o);
- $('rows').replaceChildren(...rows);$('empty').hidden=rows.length>0;
+ $('rows').replaceChildren(...rows);const now=today();$('hint').hidden=+now.slice(8)!==25;$('empty').hidden=rows.length>0;
  const list=Object.entries(cats).sort((a,b)=>b[1]-a[1]);
  $('cats').replaceChildren(...(list.length?list.flatMap(([k,v])=>{const l=el('div',null,'line'),b=el('div',null,'bar');l.append(el('span',k),el('span','Rp'+fmt(v)+' · '+Math.round(v/o*100)+'%'));b.style.width=v/list[0][1]*100+'%';return[l,b]}):[el('div','Belum ada pengeluaran.','mute')]));
 }
 function fail(){$('status').textContent='Gagal menyimpan. Coba lagi.'}
 function reset(){editing=null;$('desc').value=$('amt').value='';$('formTitle').textContent='Catat transaksi';$('cancel').hidden=true}
 function edit(t){editing=t.id;$('date').value=t.date;$('desc').value=t.desc;$('type').value=t.credit?'credit':'debit';$('amt').value=fmt(t.credit||t.debit);$('cat').value=t.cat;$('formTitle').textContent='Ubah transaksi';$('cancel').hidden=false;$('form').scrollIntoView({behavior:'smooth'})}
-$('cancel').onclick=reset;$('month').onchange=render;
+$('cancel').onclick=reset;
+async function autoClose(){if(!col)return;const [y,m,h]=today().split('-').map(Number);
+ const cut=new Date(Date.UTC(y,h>25?m-1:m-2,25)).toISOString().slice(0,10),week=new Date(Date.parse(cut)-6048e5).toISOString().slice(0,10);
+ if(localStorage.getItem(KEY+'-auto')>=cut)return;
+ let last=-1;tx.forEach((t,k)=>{if(t.batch)last=k});
+ if(last>=0&&tx[last].date>=week)return;
+ if(!tx.slice(last+1).some(t=>t.date<=cut))return;
+ localStorage.setItem(KEY+'-auto',cut);
+ await col.doc('batch-'+cut).set({date:cut,desc:'REKAP PERIODE',debit:0,credit:0,cat:'',batch:true,at:9e15})}
+addEventListener('visibilitychange',()=>{if(!document.hidden)autoClose()});
+let arm;$('close').onclick=async()=>{const b=$('close');if(!arm){b.textContent='Yakin tutup batch?';arm=setTimeout(()=>{arm=0;b.textContent='Tutup batch'},4000);return}
+ clearTimeout(arm);arm=0;b.textContent='Tutup batch';try{await col.doc().set({date:today(),desc:'TUTUP BATCH',debit:0,credit:0,cat:'',batch:true,at:Date.now()})}catch(e){fail()}};$('month').onchange=render;
 $('form').onsubmit=async e=>{e.preventDefault();const n=num($('amt').value);if(!n||!col)return;const type=$('type').value;
  const old=tx.find(t=>t.id===editing);
  const d={date:$('date').value,desc:$('desc').value.trim(),debit:type==='debit'?n:0,credit:type==='credit'?n:0,cat:$('cat').value,at:old?old.at:Date.now()};
- $('save').disabled=true;try{await (editing?col.doc(editing):col.doc()).set(d);reset()}catch(x){fail()}$('save').disabled=false};
+ $('save').disabled=true;try{await autoClose();await (editing?col.doc(editing):col.doc()).set(d);reset()}catch(x){fail()}$('save').disabled=false};
 const MON={jan:1,feb:2,mar:3,apr:4,mei:5,may:5,jun:6,jul:7,agu:8,ags:8,aug:8,sep:9,okt:10,oct:10,nov:11,des:12,dec:12};
 function parse(line,year){const c=line.split('\t').map(x=>x.trim());const m=c[0].match(/^(\d{1,2})[\s\-\/]([A-Za-z]{3})[a-z]*(?:[\s\-\/](\d{4}))?$/);if(!m||!MON[m[2].toLowerCase()])return null;
  const j=c.findIndex((x,k)=>k&&/[A-Za-z]/.test(x));if(j<0)return null;const debit=num(c[j+1]),credit=num(c[j+2]);if(!debit&&!credit)return null;
  const desc=c[j],cat=credit?'Penjualan':/plastik|bubble|zip|box|mailer|stiker/i.test(desc)?'Kemasan':/clay|resin|tali|manik|cat /i.test(desc)?'Bahan':/ongkir/i.test(desc)?'Ongkir':'Lainnya';
  return{date:`${m[3]||year}-${String(MON[m[2].toLowerCase()]).padStart(2,'0')}-${m[1].padStart(2,'0')}`,desc,debit,credit,cat}}
-$('import').onclick=async()=>{const key=t=>[t.date,t.desc,t.debit,t.credit].join('|'),have=new Set(tx.map(key));let ok=0,skip=0,at=Date.now();$('import').disabled=true;
+$('import').onclick=async()=>{const key=t=>[t.date,t.desc,t.debit,t.credit].join('|'),have=new Set(tx.map(key));let ok=0,skip=0,at=Date.now();$('import').disabled=true;importing=true;
  try{for(const line of $('paste').value.split('\n').filter(x=>x.trim())){const t=parse(line,$('year').value);if(!t||have.has(key(t))){skip++;continue}have.add(key(t));await col.doc().set({...t,at:at++});ok++}
- $('impMsg').textContent=`${ok} baris ditambahkan, ${skip} dilewati.`}catch(x){$('impMsg').textContent=`Berhenti setelah ${ok} baris. Coba impor lagi.`}$('import').disabled=false};
+ $('impMsg').textContent=`${ok} baris ditambahkan, ${skip} dilewati.`}catch(x){$('impMsg').textContent=`Berhenti setelah ${ok} baris. Coba impor lagi.`}$('import').disabled=false;importing=false};
 $('csv').onclick=async()=>{let s=0;const q=v=>'"'+String(v).replace(/^[=+\-@](?=\D)/,"'$&").replace(/"/g,'""')+'"';
  const out=['DATE,DESCRIPTION,DEBIT,CREDIT,SALDO,KATEGORI',...tx.map(t=>{s+=t.credit-t.debit;return[t.date,t.desc,t.debit||'',t.credit||'',s,t.cat].map(q).join(',')})].join('\n');
  try{await dl.save({filename:'kas-furinami.csv',data:out})}catch(x){}};
@@ -103,11 +123,25 @@ render();$('empty').hidden=true;
 const KEY='kas-furinami';let data={},notify=()=>{},n=0;
 try{data=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
 function commit(next){localStorage.setItem(KEY,JSON.stringify(next));data=next;notify()}
-col={doc:id=>{id=id||Date.now()+'-'+(n++);return{set:async d=>commit({...data,[id]:d}),delete:async()=>{const x={...data};delete x[id];commit(x)}}}};
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+let cfg=read(KEY+'-cfg',{}),busy=false,importing=false;
+const queue=()=>read(KEY+'-queue',[]),keep=q=>localStorage.setItem(KEY+'-queue',JSON.stringify(q));
+function push(op){if(!cfg.url||importing)return;keep([...queue(),{...op,q:Date.now()+'-'+Math.random()}]);flush()}
+async function flush(){if(busy||!cfg.url)return;busy=true;
+ try{let item;while((item=queue()[0])){$('gmsg').textContent='Mengirim ke Sheets…';
+  const r=await (await fetch(cfg.url,{method:'POST',body:JSON.stringify({...item,token:cfg.token})})).json();
+  if(!r.ok)throw new Error(r.error);keep(queue().filter(x=>x.q!==item.q));
+  $('gmsg').textContent='Terkirim ke Sheets'+(typeof r.saldo==='number'?' · saldo di sheet Rp'+fmt(r.saldo):'')}
+ }catch(e){$('gmsg').textContent=queue().length+' transaksi belum terkirim ('+e.message+'). Dicoba lagi nanti.'}busy=false}
+col={doc:id=>{id=id||Date.now()+'-'+(n++);return{set:async d=>{commit({...data,[id]:d});push({op:'save',id,...d})},delete:async()=>{const x={...data};delete x[id];commit(x);push({op:'delete',id})}}}};
+$('gurl').value=cfg.url||'';$('gtok').value=cfg.token||'';
+$('gsave').onclick=()=>{const url=$('gurl').value.trim();if(url&&!url.startsWith('https://script.google.com/')){$('gmsg').textContent='URL harus diawali https://script.google.com/';return}
+ cfg={url,token:$('gtok').value};localStorage.setItem(KEY+'-cfg',JSON.stringify(cfg));$('gmsg').textContent=url?'Tersambung. Transaksi berikutnya dikirim ke Sheets.':'Sambungan dimatikan.';flush()};
+addEventListener('online',flush);setTimeout(async()=>{await autoClose();flush()});
 notify=()=>{tx=Object.entries(data).map(([id,d])=>({id,...d})).sort((a,b)=>a.date.localeCompare(b.date)||a.at-b.at);render()};
 dl={save:async({filename,data})=>{const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));l.download=filename;l.click()}};
 addEventListener('storage',e=>{if(e.key===KEY){data=JSON.parse(e.newValue)||{};notify()}});
-notify();$('csv').hidden=false;$('save').disabled=$('import').disabled=false;$('status').textContent='Tersimpan di browser ini';
+notify();$('csv').hidden=false;$('save').disabled=$('import').disabled=$('close').disabled=false;$('status').textContent='Tersimpan di browser ini';
 </script>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
 </body>
