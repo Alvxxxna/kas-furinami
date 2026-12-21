@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kas Furinami</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* ringkasan, form, rekap kategori, buku kas */
+:root{--bg:#f3f5f4;--card:#fff;--fg:#17231f;--mute:#5d6b66;--line:#d5ddda;--accent:#1f6f5b;--onacc:#fff;--bad:#b3362b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101715;--card:#18211e;--fg:#e5ede9;--mute:#98a8a2;--line:#2c3935;--accent:#6fc7ac;--onacc:#0d1a16;--bad:#ff8f80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#101715;--card:#18211e;--fg:#e5ede9;--mute:#98a8a2;--line:#2c3935;--accent:#6fc7ac;--onacc:#0d1a16;--bad:#ff8f80;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.45 Inter,system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+h1,h2,.big{font-family:"Space Grotesk",system-ui,sans-serif;margin:0}h1{font-size:26px}h2{font-size:17px;margin-bottom:10px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.big{font-size:34px;font-variant-numeric:tabular-nums}.neg{color:var(--bad)}small,.mute{color:var(--mute)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+input,select,textarea,button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:9px;min-width:0;width:100%;box-sizing:border-box}
+button{cursor:pointer;width:auto}button.main{background:var(--accent);color:var(--onacc);border-color:var(--accent);font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+label{display:grid;gap:3px;font-size:13px;color:var(--mute);min-width:0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.bar{height:8px;background:var(--accent);border-radius:4px;margin:3px 0 10px}
+.line{display:flex;justify-content:space-between;gap:10px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:13px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}td:nth-child(2){white-space:normal;min-width:130px}
+td button{padding:2px 8px}
+body{margin:0}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Kas Furinami</h1><div class="row"><select id="month" style="width:auto" aria-label="Bulan"></select><small id="status" role="status">Memuat data…</small></div></header>
+<section><small>Saldo di akhir periode</small><div class="big" id="saldo">–</div>
+<div class="two"><div><small>Masuk (kredit)</small><div id="in">–</div></div><div><small>Keluar (debit)</small><div id="out">–</div></div></div></section>
+<section><h2 id="formTitle">Catat transaksi</h2><form id="form" style="display:grid;gap:10px">
+<div class="two"><label>Tanggal<input type="date" id="date" required></label>
+<label>Jenis<select id="type"><option value="debit">Keluar (debit)</option><option value="credit">Masuk (kredit)</option></select></label></div>
+<label>Deskripsi<input id="desc" required placeholder="mis. RESIN 100GR"></label>
+<div class="two"><label>Nominal (Rp)<input id="amt" inputmode="numeric" required placeholder="39.776"></label>
+<label>Kategori<select id="cat"><option>Bahan</option><option>Kemasan</option><option>Penjualan</option><option>Ongkir</option><option>Lainnya</option></select></label></div>
+<div class="row"><button class="main" id="save" disabled>Simpan</button><button type="button" id="cancel" hidden>Batal</button></div></form></section>
+<section><h2>Pengeluaran per kategori</h2><div id="cats"></div></section>
+<section><h2>Buku kas</h2><div class="scroll"><table><thead><tr><th>Tanggal</th><th>Deskripsi</th><th>Debit</th><th>Kredit</th><th>Saldo</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<p id="empty" class="mute" hidden>Belum ada transaksi. Isi form di atas untuk mulai.</p>
+<div class="row" style="margin-top:10px"><button id="csv" hidden>Unduh CSV</button></div></section>
+<section><details><summary>Tempel baris dari spreadsheet</summary>
+<p><small>Salin baris dari sheet (tanggal, deskripsi, debit, kredit), lalu tempel di sini. Baris yang sudah tercatat dilewati.</small></p>
+<label>Tahun untuk tanggal tanpa tahun<input id="year" inputmode="numeric"></label>
+<textarea id="paste" rows="5" aria-label="Baris dari spreadsheet" style="margin-block:8px"></textarea><button id="import" disabled>Impor</button> <small id="impMsg"></small></details></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=n=>n.toLocaleString('id-ID'),num=s=>Number(String(s||'').replace(/[^\d]/g,''))||0;
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const nice=d=>new Date(d+'T00:00').toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'2-digit'});
+let tx=[],col,editing=null,dl;
+$('date').value=today();$('year').value=today().slice(0,4);
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function render(){
+ const months=[...new Set(tx.map(t=>t.date.slice(0,7)))].sort().reverse(),sel=$('month').value;
+ $('month').replaceChildren(new Option('Semua bulan',''),...months.map(m=>new Option(new Date(m+'-01T00:00').toLocaleDateString('id-ID',{month:'long',year:'numeric'}),m)));
+ $('month').value=months.includes(sel)?sel:'';const m=$('month').value;
+ let s=0,i=0,o=0;const rows=[],cats={};
+ for(const t of tx){s+=t.credit-t.debit;if(m&&t.date.slice(0,7)>m)continue;var end=s;if(m&&!t.date.startsWith(m))continue;
+  i+=t.credit;o+=t.debit;if(t.debit)cats[t.cat]=(cats[t.cat]||0)+t.debit;
+  const tr=el('tr'),act=el('td'),ed=el('button','Ubah'),del=el('button','Hapus');
+  ed.onclick=()=>edit(t);del.onclick=async()=>{if(del.textContent!=='Yakin?'){del.textContent='Yakin?';return}try{await col.doc(t.id).delete()}catch(e){fail()}};
+  act.append(ed,' ',del);
+  tr.append(el('td',nice(t.date)),el('td',t.desc),el('td',t.debit?fmt(t.debit):''),el('td',t.credit?fmt(t.credit):''),el('td',fmt(s),s<0?'neg':''),act);rows.push(tr)}
+ const last=m?(end||0):s;
+ $('saldo').textContent=(last<0?'-Rp':'Rp')+fmt(Math.abs(last));$('saldo').className='big'+(last<0?' neg':'');
+ $('in').textContent='Rp'+fmt(i);$('out').textContent='Rp'+fmt(o);
+ $('rows').replaceChildren(...rows);$('empty').hidden=rows.length>0;
+ const list=Object.entries(cats).sort((a,b)=>b[1]-a[1]);
+ $('cats').replaceChildren(...(list.length?list.flatMap(([k,v])=>{const l=el('div',null,'line'),b=el('div',null,'bar');l.append(el('span',k),el('span','Rp'+fmt(v)+' · '+Math.round(v/o*100)+'%'));b.style.width=v/list[0][1]*100+'%';return[l,b]}):[el('div','Belum ada pengeluaran.','mute')]));
+}
+function fail(){$('status').textContent='Gagal menyimpan. Coba lagi.'}
+function reset(){editing=null;$('desc').value=$('amt').value='';$('formTitle').textContent='Catat transaksi';$('cancel').hidden=true}
+function edit(t){editing=t.id;$('date').value=t.date;$('desc').value=t.desc;$('type').value=t.credit?'credit':'debit';$('amt').value=fmt(t.credit||t.debit);$('cat').value=t.cat;$('formTitle').textContent='Ubah transaksi';$('cancel').hidden=false;$('form').scrollIntoView({behavior:'smooth'})}
+$('cancel').onclick=reset;$('month').onchange=render;
+$('form').onsubmit=async e=>{e.preventDefault();const n=num($('amt').value);if(!n||!col)return;const type=$('type').value;
+ const old=tx.find(t=>t.id===editing);
+ const d={date:$('date').value,desc:$('desc').value.trim(),debit:type==='debit'?n:0,credit:type==='credit'?n:0,cat:$('cat').value,at:old?old.at:Date.now()};
+ $('save').disabled=true;try{await (editing?col.doc(editing):col.doc()).set(d);reset()}catch(x){fail()}$('save').disabled=false};
+const MON={jan:1,feb:2,mar:3,apr:4,mei:5,may:5,jun:6,jul:7,agu:8,ags:8,aug:8,sep:9,okt:10,oct:10,nov:11,des:12,dec:12};
+function parse(line,year){const c=line.split('\t').map(x=>x.trim());const m=c[0].match(/^(\d{1,2})[\s\-\/]([A-Za-z]{3})[a-z]*(?:[\s\-\/](\d{4}))?$/);if(!m||!MON[m[2].toLowerCase()])return null;
+ const j=c.findIndex((x,k)=>k&&/[A-Za-z]/.test(x));if(j<0)return null;const debit=num(c[j+1]),credit=num(c[j+2]);if(!debit&&!credit)return null;
+ const desc=c[j],cat=credit?'Penjualan':/plastik|bubble|zip|box|mailer|stiker/i.test(desc)?'Kemasan':/clay|resin|tali|manik|cat /i.test(desc)?'Bahan':/ongkir/i.test(desc)?'Ongkir':'Lainnya';
+ return{date:`${m[3]||year}-${String(MON[m[2].toLowerCase()]).padStart(2,'0')}-${m[1].padStart(2,'0')}`,desc,debit,credit,cat}}
+$('import').onclick=async()=>{const key=t=>[t.date,t.desc,t.debit,t.credit].join('|'),have=new Set(tx.map(key));let ok=0,skip=0,at=Date.now();$('import').disabled=true;
+ try{for(const line of $('paste').value.split('\n').filter(x=>x.trim())){const t=parse(line,$('year').value);if(!t||have.has(key(t))){skip++;continue}have.add(key(t));await col.doc().set({...t,at:at++});ok++}
+ $('impMsg').textContent=`${ok} baris ditambahkan, ${skip} dilewati.`}catch(x){$('impMsg').textContent=`Berhenti setelah ${ok} baris. Coba impor lagi.`}$('import').disabled=false};
+$('csv').onclick=async()=>{let s=0;const q=v=>'"'+String(v).replace(/^[=+\-@](?=\D)/,"'$&").replace(/"/g,'""')+'"';
+ const out=['DATE,DESCRIPTION,DEBIT,CREDIT,SALDO,KATEGORI',...tx.map(t=>{s+=t.credit-t.debit;return[t.date,t.desc,t.debit||'',t.credit||'',s,t.cat].map(q).join(',')})].join('\n');
+ try{await dl.save({filename:'kas-furinami.csv',data:out})}catch(x){}};
+render();$('empty').hidden=true;
+const KEY='kas-furinami';let data={},notify=()=>{},n=0;
+try{data=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+function commit(next){localStorage.setItem(KEY,JSON.stringify(next));data=next;notify()}
+col={doc:id=>{id=id||Date.now()+'-'+(n++);return{set:async d=>commit({...data,[id]:d}),delete:async()=>{const x={...data};delete x[id];commit(x)}}}};
+notify=()=>{tx=Object.entries(data).map(([id,d])=>({id,...d})).sort((a,b)=>a.date.localeCompare(b.date)||a.at-b.at);render()};
+dl={save:async({filename,data})=>{const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));l.download=filename;l.click()}};
+addEventListener('storage',e=>{if(e.key===KEY){data=JSON.parse(e.newValue)||{};notify()}});
+notify();$('csv').hidden=false;$('save').disabled=$('import').disabled=false;$('status').textContent='Tersimpan di browser ini';
+</script>
+</body>
+</html>
