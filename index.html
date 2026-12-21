@@ -44,7 +44,7 @@ body{margin:0}[hidden]{display:none!important}
 <label>Jenis<select id="type"><option value="debit">Keluar (debit)</option><option value="credit">Masuk (kredit)</option></select></label></div>
 <label>Deskripsi<input id="desc" required placeholder="mis. RESIN 100GR"></label>
 <div class="two"><label>Nominal (Rp)<input id="amt" inputmode="numeric" required placeholder="39.776"></label>
-<label>Kategori<select id="cat"><option>Bahan</option><option>Kemasan</option><option>Penjualan</option><option>Ongkir</option><option>Lainnya</option></select></label></div>
+<label>Kategori<select id="cat"><option>Kas</option><option>Makan</option><option selected>Lainnya</option><option>Bahan</option><option>Kemasan</option><option>Ongkir</option></select></label></div>
 <div class="row"><button class="main" id="save" disabled>Simpan</button><button type="button" id="cancel" hidden>Batal</button></div></form></section>
 <section><h2>Pengeluaran per kategori</h2><div id="cats"></div></section>
 <section><h2>Buku kas</h2><div class="scroll"><table><thead><tr><th>Tanggal</th><th>Deskripsi</th><th>Debit</th><th>Kredit</th><th>Saldo</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
@@ -91,7 +91,7 @@ function render(){
 }
 function fail(){$('status').textContent='Gagal menyimpan. Coba lagi.'}
 function reset(){editing=null;$('desc').value=$('amt').value='';$('formTitle').textContent='Catat transaksi';$('cancel').hidden=true}
-function edit(t){editing=t.id;$('date').value=t.date;$('desc').value=t.desc;$('type').value=t.credit?'credit':'debit';$('amt').value=fmt(t.credit||t.debit);$('cat').value=t.cat;$('formTitle').textContent='Ubah transaksi';$('cancel').hidden=false;$('form').scrollIntoView({behavior:'smooth'})}
+function edit(t){editing=t.id;$('date').value=t.date;$('desc').value=t.desc;$('type').value=t.credit?'credit':'debit';$('amt').value=fmt(t.credit||t.debit);$('cat').value=t.cat==='Penjualan'?'Kas':t.cat;$('formTitle').textContent='Ubah transaksi';$('cancel').hidden=false;$('form').scrollIntoView({behavior:'smooth'})}
 $('cancel').onclick=reset;
 async function autoClose(){if(!col)return;const [y,m,h]=today().split('-').map(Number);
  const cut=new Date(Date.UTC(y,h>25?m-1:m-2,25)).toISOString().slice(0,10),week=new Date(Date.parse(cut)-6048e5).toISOString().slice(0,10);
@@ -111,7 +111,7 @@ $('form').onsubmit=async e=>{e.preventDefault();const n=num($('amt').value);if(!
 const MON={jan:1,feb:2,mar:3,apr:4,mei:5,may:5,jun:6,jul:7,agu:8,ags:8,aug:8,sep:9,okt:10,oct:10,nov:11,des:12,dec:12};
 function parse(line,year){const c=line.split('\t').map(x=>x.trim());const m=c[0].match(/^(\d{1,2})[\s\-\/]([A-Za-z]{3})[a-z]*(?:[\s\-\/](\d{4}))?$/);if(!m||!MON[m[2].toLowerCase()])return null;
  const j=c.findIndex((x,k)=>k&&/[A-Za-z]/.test(x));if(j<0)return null;const debit=num(c[j+1]),credit=num(c[j+2]);if(!debit&&!credit)return null;
- const desc=c[j],cat=credit?'Penjualan':/plastik|bubble|zip|box|mailer|stiker/i.test(desc)?'Kemasan':/clay|resin|tali|manik|cat /i.test(desc)?'Bahan':/ongkir/i.test(desc)?'Ongkir':'Lainnya';
+ const desc=c[j],cat=credit?'Kas':/makan|kopken|solaria|ayce/i.test(desc)?'Makan':/plastik|bubble|zip|box|mailer|stiker/i.test(desc)?'Kemasan':/clay|resin|tali|manik|cat /i.test(desc)?'Bahan':/ongkir|grab|lalamove|jnt/i.test(desc)?'Ongkir':'Lainnya';
  return{date:`${m[3]||year}-${String(MON[m[2].toLowerCase()]).padStart(2,'0')}-${m[1].padStart(2,'0')}`,desc,debit,credit,cat}}
 $('import').onclick=async()=>{const key=t=>[t.date,t.desc,t.debit,t.credit].join('|'),have=new Set(tx.map(key));let ok=0,skip=0,at=Date.now();$('import').disabled=true;importing=true;
  try{for(const line of $('paste').value.split('\n').filter(x=>x.trim())){const t=parse(line,$('year').value);if(!t||have.has(key(t))){skip++;continue}have.add(key(t));await col.doc().set({...t,at:at++});ok++}
